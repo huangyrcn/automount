@@ -27,6 +27,29 @@ login**.
 make sign        # builds, assembles KeyMount.app, ad-hoc signs it
 make install     # copies to /Applications
 ```
+By default `make sign` signs ad-hoc. For repeated local builds, prefer a stable
+local signing identity so you don't have to re-authorize permissions every
+rebuild — see [Stable local signing](#stable-local-signing).
+
+## Stable local signing
+Ad-hoc signing (the default) uses the `-` pseudo-identity, so the app's `cdhash`
+changes on every rebuild. macOS keys Keychain and TCC (Files & Folders / Network
+Volumes / Full Disk Access) approvals to that signature, so each `make sign`
+looks like a new app and you must re-authorize. A **stable local self-signed
+identity** keeps a consistent cdhash so approvals persist across rebuilds.
+
+Create one once (no Apple Developer account needed):
+1. Open **Keychain Access → Certificate Assistant → Create a Certificate…**
+2. Name it e.g. `KeyMount Local Code Signing`, Identity Type **Self Signed Root**,
+   Certificate Type **Code Signing**, then create it.
+
+Then build with it:
+```
+make sign SIGN_IDENTITY="KeyMount Local Code Signing"
+```
+When `SIGN_IDENTITY` is empty (the default), signing falls back to ad-hoc. A
+stable local identity is for local/self-use only; it is not Developer ID and
+does not enable notarized distribution. `make app` is an alias for `make sign`.
 
 ## How it works
 A menu-bar app reconciles your shares on four triggers — launch, network

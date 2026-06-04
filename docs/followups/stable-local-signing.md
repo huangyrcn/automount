@@ -1,6 +1,8 @@
 # Follow-up: Replace ad-hoc signing with a stable local self-signed identity
 
-Status: NOT STARTED (recorded 2026-06-04, do not implement yet)
+Status: IMPLEMENTED 2026-06-04 (Makefile SIGN_IDENTITY + README "Stable local
+signing"). Remaining for the user: create the local certificate once and build
+with it (see README). This file is kept as the rationale/record.
 
 ## Problem
 The Makefile signs `KeyMount.app` ad-hoc (`codesign --sign -`). Ad-hoc uses the
