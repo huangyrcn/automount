@@ -284,6 +284,26 @@ state entry, not on every reconcile tick.
 - Login-item launch after reboot.
 - `brew install` / `brew upgrade` flow incl. the one-time Keychain re-auth.
 
+## 11a. macOS permissions (TCC / network volumes)
+
+Mounting an SMB share is privacy-sensitive on modern macOS, and the Terminal
+and the GUI/login-item app run under different TCC contexts — a mount can
+succeed from a Terminal that is already authorized while the menu-bar app is
+denied. Symptom: `NetFSMountURLSync` returns `EPERM` / `status=1` (or blocks
+waiting on an authorization prompt that never surfaces, since `LSUIElement`
+agents don't reliably foreground TCC dialogs).
+
+- The bundle declares `NSNetworkVolumesUsageDescription` so the system can
+  prompt for **Network Volumes** access on the GUI path.
+- Manual grant path: **System Settings → Privacy & Security → Files & Folders /
+  Network Volumes**, with **Full Disk Access** as a broader fallback when the
+  Network Volumes entry doesn't appear.
+- **Ad-hoc / source-built caveat:** ad-hoc signing uses the `-` pseudo-identity,
+  and TCC identifies an app by its `cdhash`, which changes on every rebuild/
+  re-sign. So each `make sign` (and each `brew upgrade`) produces a "new" app to
+  TCC, and previously granted Keychain / TCC / FDA approvals fall out of sync and
+  must be re-authorized. A stable signing identity removes this (see follow-up).
+
 ## 12. Out of scope (recap)
 
 WebDAV/NFS/AFP, per-share credentials, multiple profiles, transfer graphs,

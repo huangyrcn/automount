@@ -12,5 +12,6 @@
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSNetworkVolumesUsageDescription</key><string>KeyMount needs access to SMB network volumes so it can mount and monitor your configured NAS shares.</string>
 </dict>
 </plist>

@@ -32,14 +32,32 @@ public final class NetFSMounter: Mounter, @unchecked Sendable {
             // literals (CFString-keyed bridges cleanly) then make mutable copies.
             let openOptions = CFDictionaryCreateMutableCopy(
                 nil, 0, [kNAUIOptionKey: kNAUIOptionNoUI] as CFDictionary)
+            // Value MUST be boolean true (NetFS.h: "kNetFSMountAtMountDirKey =
+            // true  Mount on the specified mountpath instead of below it.").
+            // Passing a string here is ignored, so NetFS falls back to creating a
+            // "<share> (<host>)" subdirectory under mountDir and mounting there —
+            // which then breaks isMounted's exact-path check and trips the
+            // mountpointBusy guard on the next reconcile.
             let mountOptions = CFDictionaryCreateMutableCopy(
-                nil, 0, [kNetFSMountAtMountDirKey: mountDir] as CFDictionary)
+                nil, 0, [kNetFSMountAtMountDirKey: true] as CFDictionary)
             return NetFSMountURLSync(
                 url as CFURL,
                 URL(fileURLWithPath: mountDir) as CFURL,
                 user as CFString, password as CFString,
                 openOptions, mountOptions, nil)
         }.value
+
+        // Logging is gated. In DEBUG, log full diagnostics on both success and
+        // failure. In release/ad-hoc builds, stay silent on success (don't flush
+        // the local path every time a share mounts) and log only failures —
+        // keeping the NetFS status code so users can report the problem.
+        #if DEBUG
+        NSLog("KeyMount: NetFSMountURLSync share=\(spec.share) -> \(mountDir) status=\(status)")
+        #else
+        if status != 0 {
+            NSLog("KeyMount: mount failed share=\(spec.share) status=\(status)")
+        }
+        #endif
 
         switch status {
         case 0: return

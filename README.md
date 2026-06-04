@@ -52,6 +52,24 @@ Preferences follow-up.
 - [ ] Reboot with "Open at login" on: app relaunches and mounts.
 - [ ] `brew upgrade keymount`: one Keychain re-auth prompt, then silence.
 
+## Known permissions note
+KeyMount mounts SMB shares, which macOS treats as a privacy-sensitive
+operation. The Terminal and the menu-bar app run under different permission
+contexts, so a mount can succeed from one and fail from the other:
+
+- macOS may require **Network Volumes** permission for the GUI / login-item
+  path (the menu-bar app), even when mounting already works from a Terminal
+  that happens to be authorized.
+- If mounting works from Terminal but the menu-bar app fails with
+  `EPERM` / `status=1`, grant KeyMount access in
+  **System Settings → Privacy & Security → Files & Folders / Network Volumes**.
+- **Full Disk Access** is a broader fallback if the Network Volumes entry does
+  not appear or does not resolve the failure.
+- With ad-hoc / source-built installs the code signature changes on every
+  rebuild, so macOS sees a "new" app: **rebuilding or upgrading may require
+  re-authorizing the Keychain and TCC (Files & Folders / Network Volumes)
+  permissions.** A stable Developer ID signature would avoid this; see Scope.
+
 ## Scope (v1)
 SMB only; one credential per NAS/user; no WebDAV/NFS, no per-share credentials,
 no notarized distribution. See `docs/superpowers/specs/2026-06-04-keymount-design.md`.
