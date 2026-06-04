@@ -1,0 +1,54 @@
+# KeyMount
+
+Keychain-based SMB auto-mounter for macOS. Keeps your NAS shares mounted at
+chosen local paths whenever the server is reachable, with passwords stored
+**only** in the login Keychain — never in config files or command-line args.
+
+## Requirements
+- macOS 13 (Ventura) or later
+- Command Line Tools (`xcode-select --install`)
+
+## Install (Homebrew, from source)
+```
+brew tap ray/tap
+brew install keymount
+open /opt/homebrew/opt/keymount/KeyMount.app   # or run from /Applications
+```
+Then open **Preferences**, add your NAS (host, port, username, password →
+Keychain), add its shares (share name → mount point), and toggle **Open at
+login**.
+
+> Because the Homebrew build is ad-hoc signed, macOS asks you to re-authorize
+> the Keychain item once after each `brew upgrade keymount` (one "Always Allow"
+> click). This does **not** happen on normal launches or network changes.
+
+## Build from a clone
+```
+make sign        # builds, assembles KeyMount.app, ad-hoc signs it
+make install     # copies to /Applications
+```
+
+## How it works
+A menu-bar app reconciles your shares on four triggers — launch, network
+becoming available (+3s settle), wake from sleep, and a 30s tick. For each NAS
+it probes `host:port` once; reachable shares are mounted via NetFS, and shares
+on a NAS that has gone unreachable are force-unmounted only after a 20s debounce
+(so brief Wi-Fi blips don't disturb them, but a truly-gone NAS never leaves a
+hung mount). All timings are editable in Preferences.
+
+## Manual test checklist
+- [ ] `make sign && open ./KeyMount.app` → menu-bar icon, no Dock icon.
+- [ ] Add a NAS + share in Preferences; password lands in Keychain Access under
+      service `KeyMount`, account `smb:user@host:port`.
+- [ ] Share mounts to its path; Keychain prompts once, then "Always Allow".
+- [ ] Pull the network: within ~20s the mount is force-unmounted (no Finder hang).
+- [ ] Reconnect: share remounts automatically.
+- [ ] Sleep/wake: share remounts.
+- [ ] Wrong password: NAS row shows "Bad credentials", no retry storm, one
+      error notification.
+- [ ] Reboot with "Open at login" on: app relaunches and mounts.
+- [ ] `brew upgrade keymount`: one Keychain re-auth prompt, then silence.
+
+## Scope (v1)
+SMB only; one credential per NAS/user; no WebDAV/NFS, no per-share credentials,
+no notarized distribution. See `docs/superpowers/specs/2026-06-04-keymount-design.md`.
