@@ -22,14 +22,14 @@ final class AppModel: ObservableObject {
     }
 
     private func start() {
-        Task { await coordinator.reconcile() }                 // launch trigger
+        Task { _ = await coordinator.reconcile() }                 // launch trigger
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             if path.status == .satisfied {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds:
                         UInt64(self.settings.networkSettle * 1_000_000_000))   // settle
-                    await self.coordinator.reconcile()
+                    _ = await self.coordinator.reconcile()
                 }
             } else {
                 // Network became unavailable. Reconcile now so offline servers
@@ -46,21 +46,21 @@ final class AppModel: ObservableObject {
         NotificationCenter.default.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil,
             queue: .main) { [weak self] _ in                    // wake trigger
-                Task { @MainActor in await self?.coordinator.reconcile() }
+                Task { @MainActor in _ = await self?.coordinator.reconcile() }
             }
         ticker = Task { [weak self] in                          // periodic tick
             while !Task.isCancelled {
                 guard let self else { return }
                 try? await Task.sleep(nanoseconds:
                     UInt64(self.settings.tickInterval * 1_000_000_000))
-                await self.coordinator.reconcile()
+                _ = await self.coordinator.reconcile()
             }
         }
     }
 
     func reloadConfig() {
         if let c = try? store.load() { coordinator.update(config: c) }
-        Task { await coordinator.reconcile() }
+        Task { _ = await coordinator.reconcile() }
     }
 }
 

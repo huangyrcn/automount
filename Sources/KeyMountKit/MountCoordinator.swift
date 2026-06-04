@@ -47,17 +47,31 @@ public final class MountCoordinator: ObservableObject {
     private var reconciling = false
     private var redoRequested = false
 
-    public func reconcile() async {
-        if reconciling { redoRequested = true; return }
+    public func reconcile(reason: ReconcileReason = .automatic) async -> ReconcileResult {
+        if reconciling { redoRequested = true; return ReconcileResult() }
         reconciling = true
         defer { reconciling = false }
+        var result = ReconcileResult()
         repeat {
             redoRequested = false
-            await reconcileOnce()
+            let pass = await reconcileOnce(reason: reason)
+            result.recovered.append(contentsOf: pass.recovered)
+            result.failed.append(contentsOf: pass.failed)
         } while redoRequested
+        return result
     }
 
-    private func reconcileOnce() async {
+    private func reconcileOnce(reason: ReconcileReason) async -> ReconcileResult {
+        var result = ReconcileResult()
+
+        // Manual mode: temporarily unlatch authFailed so credentials are retried.
+        if reason == .manual {
+            for (id, state) in serverStates where state == .authFailed {
+                serverStates[id] = .unknown
+                clearErrorGuard(id)
+            }
+        }
+
         for server in config.servers {
             let mounts = config.mounts.filter { $0.serverId == server.id && $0.enabled }
 
@@ -79,11 +93,20 @@ public final class MountCoordinator: ObservableObject {
             guard let password = (try? credentials.get(for: server)) ?? nil else {
                 serverStates[server.id] = .authFailed
                 emitErrorOnce(server.id, "\(server.name): missing credential")
+                for spec in mounts { result.failed.append((name: spec.name, reason: "missing credential")) }
                 continue
             }
             serverStates[server.id] = .online
-            for spec in mounts { await reconcileMount(spec, server, password) }
+            for spec in mounts {
+                let mountResult = await reconcileMount(spec, server, password)
+                switch mountResult {
+                case .recovered: result.recovered.append(spec.name)
+                case .failed(let r): result.failed.append((name: spec.name, reason: r))
+                case .noop: break
+                }
+            }
         }
+        return result
     }
 
     private func handleOffline(_ mounts: [MountSpec]) async {
@@ -100,37 +123,47 @@ public final class MountCoordinator: ObservableObject {
         }
     }
 
+    private enum MountReconcileResult {
+        case recovered
+        case failed(String)
+        case noop
+    }
+
     private func reconcileMount(_ spec: MountSpec, _ server: ServerProfile,
-                               _ password: String) async {
+                               _ password: String) async -> MountReconcileResult {
         // Server came back: clear any deadPending without unmounting if still healthy.
         if case .deadPending = mountStates[spec.id], mounter.isMounted(spec) {
-            if await mounter.isHealthy(spec) { mountStates[spec.id] = .mounted; return }
+            if await mounter.isHealthy(spec) { mountStates[spec.id] = .mounted; return .noop }
         }
         if mounter.isMounted(spec) {
-            if await mounter.isHealthy(spec) { mountStates[spec.id] = .mounted; return }
+            if await mounter.isHealthy(spec) { mountStates[spec.id] = .mounted; return .noop }
             mountStates[spec.id] = .stale
             try? await mounter.unmount(spec, force: true)
         }
-        await performMount(spec, server, password)
+        return await performMount(spec, server, password)
     }
 
     private func performMount(_ spec: MountSpec, _ server: ServerProfile,
-                             _ password: String) async {
+                             _ password: String) async -> MountReconcileResult {
         mountStates[spec.id] = .mounting
         do {
             try await mounter.mount(spec, on: server, password: password)
             mountStates[spec.id] = .mounted
             clearErrorGuard(spec.id); clearErrorGuard(server.id)  // recovered → allow future notify
+            return .recovered
         } catch MountFailure.auth {
             serverStates[server.id] = .authFailed
             mountStates[spec.id] = .unmounted
             emitErrorOnce(server.id, "\(server.name): bad credentials")
+            return .failed("bad credentials")
         } catch MountFailure.reason(let r) {
             mountStates[spec.id] = .mountError(r)
             emitErrorOnce(spec.id, "\(spec.name): \(r)")
+            return .failed(r.description)
         } catch {
             mountStates[spec.id] = .mountError(.mountFailed)
             emitErrorOnce(spec.id, "\(spec.name): mount failed")
+            return .failed("mount failed")
         }
     }
 
