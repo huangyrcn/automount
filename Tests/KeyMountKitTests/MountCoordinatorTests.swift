@@ -133,4 +133,61 @@ import Foundation
         #expect(mounter.mountCalls.map(\.id) == ["m2"])   // m1 threw before recording
         #expect(coord.serverStates["s"] == .online)       // share error ≠ server authFailed
     }
+
+    @MainActor
+    @Test func overlappingReconcilesCoalesceToOneMount() async {
+        // A probe that parks on first call lets us hold reconcile #1 in-flight
+        // while we fire reconcile #2, which must hit the single-flight guard.
+        let gate = GatedReachability()
+        let server = ServerProfile(id: "s", name: "S", host: "h", username: "u")
+        let spec = MountSpec(id: "m", serverId: "s", name: "M", share: "sh", mountPoint: "~/m")
+        let creds = InMemoryCredentialStore(); try? creds.set("pw", for: server)
+        let mounter = FakeMounter()
+        let coord = MountCoordinator(
+            config: Config(servers: [server], mounts: [spec]),
+            mounter: mounter, reachability: gate, credentials: creds,
+            settings: AppSettings(defaults: UserDefaults(suiteName: "g-\(UUID())")!))
+
+        async let first: Void = coord.reconcile()   // parks inside the gated probe
+        await gate.waitUntilParked()
+        await coord.reconcile()                      // re-entrant: coalesced, returns at once
+        gate.release()                               // let #1 finish; redo runs one more pass
+        await first
+
+        // Exactly one successful mount despite two reconcile() calls.
+        #expect(mounter.mountCalls.map(\.id) == ["m"])
+        #expect(coord.mountStates["m"] == .mounted)
+    }
+}
+
+/// Reachability fake whose first probe suspends until `release()`, so a test can
+/// hold one reconcile in-flight and observe coalescing of a second.
+final class GatedReachability: Reachability, @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var parked = false
+
+    func probe(_ server: ServerProfile) async -> Bool {
+        await withCheckedContinuation { c in
+            lock.lock()
+            if released { lock.unlock(); c.resume(); return }
+            continuation = c; parked = true; lock.unlock()
+        }
+        return true
+    }
+
+    private var released = false
+    func release() {
+        lock.lock(); released = true
+        let c = continuation; continuation = nil; lock.unlock()
+        c?.resume()
+    }
+
+    func waitUntilParked() async {
+        while true {
+            lock.lock(); let p = parked; lock.unlock()
+            if p { return }
+            await Task.yield()
+        }
+    }
 }

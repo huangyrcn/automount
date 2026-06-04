@@ -32,21 +32,41 @@ public final class MountCoordinator: ObservableObject {
         }
     }
 
+    // Reconcile is single-flight: every `await` inside suspends the actor, so two
+    // overlapping triggers (launch / network-settle / wake / tick) could otherwise
+    // interleave and both mount the same share. A trigger arriving mid-reconcile
+    // sets `redoRequested`, and we run one more pass when the current one finishes.
+    private var reconciling = false
+    private var redoRequested = false
+
     public func reconcile() async {
+        if reconciling { redoRequested = true; return }
+        reconciling = true
+        defer { reconciling = false }
+        repeat {
+            redoRequested = false
+            await reconcileOnce()
+        } while redoRequested
+    }
+
+    private func reconcileOnce() async {
         for server in config.servers {
             let mounts = config.mounts.filter { $0.serverId == server.id && $0.enabled }
 
-            // Don't retry a server whose credentials already failed; wait for an
-            // update(config:) (credential edit) to clear the authFailed state.
-            if serverStates[server.id]?.blocksMounts == true { continue }
-
+            // Probe BEFORE the auth-block check: a mounted share whose server is
+            // both authFailed and now offline must still reach the watchdog,
+            // otherwise it stays a hung mount — the exact thing we prevent.
             let up = await reachability.probe(server)
-
             if !up {
                 serverStates[server.id] = .offline
                 await handleOffline(mounts)
                 continue
             }
+
+            // Server is reachable. Don't retry a server whose credentials already
+            // failed; wait for update(config:) (a credential edit) to clear the
+            // latch. (Reachable → no mounts to clean up here.)
+            if serverStates[server.id]?.blocksMounts == true { continue }
 
             guard let password = (try? credentials.get(for: server)) ?? nil else {
                 serverStates[server.id] = .authFailed
