@@ -34,7 +34,10 @@ becoming available (+3s settle), wake from sleep, and a 30s tick. For each NAS
 it probes `host:port` once; reachable shares are mounted via NetFS, and shares
 on a NAS that has gone unreachable are force-unmounted only after a 20s debounce
 (so brief Wi-Fi blips don't disturb them, but a truly-gone NAS never leaves a
-hung mount). All timings are editable in Preferences.
+hung mount). In v1 these timings use fixed defaults (read from `UserDefaults`
+via `AppSettings`); Preferences exposes only the core server/share and
+open-at-login controls. User-editable timings are a planned Advanced
+Preferences follow-up.
 
 ## Manual test checklist
 - [ ] `make sign && open ./KeyMount.app` → menu-bar icon, no Dock icon.
