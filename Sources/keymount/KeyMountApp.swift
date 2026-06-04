@@ -74,12 +74,18 @@ final class AppModel: ObservableObject {
         let hasAbnormal = mountValues.contains { state in
             switch state {
             case .mounting, .deadPending, .stale, .mountError: return true
-            case .unmounted: return true
+            case .unmounted: return false  // unmounted with server offline is normal
             case .mounted: return false
             }
         } || serverValues.contains { $0 == .authFailed }
+        // Also abnormal: unmounted shares while their server is online (should be mounted)
+        let hasUnmountedButOnline = coordinator.config.mounts.contains { spec in
+            spec.enabled
+            && coordinator.mountStates[spec.id] == .unmounted
+            && coordinator.serverStates[spec.serverId] == .online
+        }
 
-        if hasAbnormal { return "externaldrive.badge.exclamationmark" }
+        if hasAbnormal || hasUnmountedButOnline { return "externaldrive.badge.exclamationmark" }
         if mountValues.allSatisfy({ $0 == .mounted }) && !mountValues.isEmpty {
             return "externaldrive.connected.to.line.below"
         }
