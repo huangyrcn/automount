@@ -60,5 +60,10 @@ struct KeyMountApp: App {
             MenuContentView().environmentObject(model)
         }
         .menuBarExtraStyle(.menu)
+
+        Window("KeyMount Preferences", id: "preferences") {
+            PreferencesView().environmentObject(model)
+        }
+        .windowResizability(.contentSize)
     }
 }
