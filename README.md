@@ -38,7 +38,12 @@ Volumes / Full Disk Access) approvals to that signature, so each `make sign`
 looks like a new app and you must re-authorize. A **stable local self-signed
 identity** keeps a consistent cdhash so approvals persist across rebuilds.
 
-Create one once (no Apple Developer account needed):
+Create one once (no Apple Developer account needed). The quickest way is the
+helper script, which generates the cert, imports it, and trusts it for signing:
+```
+bash scripts/make-local-cert.sh        # prompts once for sudo (trust step)
+```
+Or do it by hand in the GUI:
 1. Open **Keychain Access → Certificate Assistant → Create a Certificate…**
 2. Name it e.g. `KeyMount Local Code Signing`, Identity Type **Self Signed Root**,
    Certificate Type **Code Signing**, then create it.
