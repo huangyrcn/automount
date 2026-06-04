@@ -165,6 +165,28 @@ import Foundation
         #expect(coord.serverStates["s"] == .online)       // share error ≠ server authFailed
     }
 
+    @Test func parseSMBSourceHandlesStandardFormats() {
+        // Full form: //user@host:port/share
+        let r1 = NetFSMounter.parseSMBSource("//ray@192.168.1.178:445/workspace")
+        #expect(r1?.host == "192.168.1.178")
+        #expect(r1?.share == "workspace")
+
+        // Bonjour name without port: //user@host/share
+        let r2 = NetFSMounter.parseSMBSource("//ray@HNAS._smb._tcp.local/workspace")
+        #expect(r2?.host == "HNAS._smb._tcp.local")
+        #expect(r2?.share == "workspace")
+
+        // No user: //host/share
+        let r3 = NetFSMounter.parseSMBSource("//192.168.1.178/docs")
+        #expect(r3?.host == "192.168.1.178")
+        #expect(r3?.share == "docs")
+
+        // Invalid inputs
+        #expect(NetFSMounter.parseSMBSource("not-a-url") == nil)
+        #expect(NetFSMounter.parseSMBSource("//host/") == nil)
+        #expect(NetFSMounter.parseSMBSource("//host") == nil)
+    }
+
     @MainActor
     @Test func overlappingReconcilesCoalesceToOneMount() async {
         // A probe that parks on first call lets us hold reconcile #1 in-flight
