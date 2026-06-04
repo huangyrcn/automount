@@ -71,6 +71,37 @@ import Foundation
     }
 
     @MainActor
+    @Test func firstOfflineReconcileMarksDeadPendingWithoutUnmount() async {
+        // Contract the network-loss wiring depends on: a reconcile fired the
+        // instant the path goes .unsatisfied must NOT force-unmount — it only
+        // arms the watchdog. So the first offline pass leaves the share mounted
+        // in .deadPending, and a brief blip that recovers before the debounce is
+        // absorbed with zero unmount calls (covered by the test below).
+        var clock: TimeInterval = 100
+        let (coord, mounter, reach, _) = makeCoordinator(now: { clock })
+        reach.results["s"] = true
+        await coord.reconcile()                       // mounted at t=100
+        #expect(coord.mountStates["m"] == .mounted)
+
+        reach.results["s"] = false
+        await coord.reconcile()                       // first offline pass (event-driven)
+        #expect(mounter.unmountCalls.count == 0)      // never an instant unmount
+        if case .deadPending = coord.mountStates["m"] {} else {
+            Issue.record("expected .deadPending, got \(String(describing: coord.mountStates["m"]))")
+        }
+
+        // A second offline pass before the debounce (e.g. the periodic tick
+        // landing right after the network event) must not re-stamp the clock or
+        // unmount early.
+        clock = 110                                   // 10s < 20s debounce
+        await coord.reconcile()
+        #expect(mounter.unmountCalls.count == 0)
+        clock = 125                                   // 25s > 20s, measured from t=100
+        await coord.reconcile()
+        #expect(mounter.unmountCalls.count == 1)      // debounce honored, not reset
+    }
+
+    @MainActor
     @Test func watchdogUnmountsOnlyAfterDebounce() async {
         var clock: TimeInterval = 100
         let (coord, mounter, reach, _) = makeCoordinator(now: { clock })

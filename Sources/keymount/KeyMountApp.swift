@@ -24,11 +24,22 @@ final class AppModel: ObservableObject {
     private func start() {
         Task { await coordinator.reconcile() }                 // launch trigger
         monitor.pathUpdateHandler = { [weak self] path in
-            guard let self, path.status == .satisfied else { return }
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds:
-                    UInt64(self.settings.networkSettle * 1_000_000_000))   // settle
-                await self.coordinator.reconcile()
+            guard let self else { return }
+            if path.status == .satisfied {
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds:
+                        UInt64(self.settings.networkSettle * 1_000_000_000))   // settle
+                    await self.coordinator.reconcile()
+                }
+            } else {
+                // Network became unavailable. Reconcile now so offline servers
+                // start the watchdog debounce immediately instead of waiting up
+                // to a full tick (~30s) to be noticed. This is NOT an instant
+                // unmount: reconcile()/handleOffline only marks the share
+                // deadPending on this first offline pass and force-unmounts only
+                // once the debounce window has elapsed — so a brief Wi-Fi blip is
+                // still absorbed, but a real disconnect is cleaned up sooner.
+                Task { @MainActor in await self.coordinator.reconcile() }
             }
         }
         monitor.start(queue: .global())
