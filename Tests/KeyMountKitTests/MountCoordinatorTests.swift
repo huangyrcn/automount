@@ -41,7 +41,7 @@ import Foundation
     @Test func mountsWhenReachableAndUnmounted() async {
         let (coord, mounter, reach, _) = makeCoordinator()
         reach.results["s"] = true
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.mountCalls.map(\.id) == ["m"])
         #expect(coord.mountStates["m"] == .mounted)
     }
@@ -51,21 +51,21 @@ import Foundation
         let (coord, mounter, reach, _) = makeCoordinator()
         reach.results["s"] = true
         mounter.failMountWith = .auth
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(coord.serverStates["s"] == .authFailed)
         #expect(coord.mountStates["m"] == .unmounted)
 
         // Even if the mount would now succeed, an authFailed server is skipped:
         // no further attempt until update(config:) clears the latch.
         mounter.failMountWith = nil
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.mountCalls.isEmpty)                // never successfully mounted
         #expect(coord.mountStates["m"] != .mounted)
         #expect(coord.serverStates["s"] == .authFailed)    // still latched
 
         // A config update (e.g. credential edit) clears the latch → retry succeeds.
         coord.update(config: coord.config)
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.mountCalls.map(\.id) == ["m"])
         #expect(coord.mountStates["m"] == .mounted)
     }
@@ -80,11 +80,11 @@ import Foundation
         var clock: TimeInterval = 100
         let (coord, mounter, reach, _) = makeCoordinator(now: { clock })
         reach.results["s"] = true
-        await coord.reconcile()                       // mounted at t=100
+        _ = await coord.reconcile()                       // mounted at t=100
         #expect(coord.mountStates["m"] == .mounted)
 
         reach.results["s"] = false
-        await coord.reconcile()                       // first offline pass (event-driven)
+        _ = await coord.reconcile()                       // first offline pass (event-driven)
         #expect(mounter.unmountCalls.count == 0)      // never an instant unmount
         if case .deadPending = coord.mountStates["m"] {} else {
             Issue.record("expected .deadPending, got \(String(describing: coord.mountStates["m"]))")
@@ -94,10 +94,10 @@ import Foundation
         // landing right after the network event) must not re-stamp the clock or
         // unmount early.
         clock = 110                                   // 10s < 20s debounce
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.unmountCalls.count == 0)
         clock = 125                                   // 25s > 20s, measured from t=100
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.unmountCalls.count == 1)      // debounce honored, not reset
     }
 
@@ -106,15 +106,15 @@ import Foundation
         var clock: TimeInterval = 100
         let (coord, mounter, reach, _) = makeCoordinator(now: { clock })
         reach.results["s"] = true
-        await coord.reconcile()                       // mounted at t=100
+        _ = await coord.reconcile()                       // mounted at t=100
         reach.results["s"] = false
-        await coord.reconcile()                       // t=100 -> deadPending
+        _ = await coord.reconcile()                       // t=100 -> deadPending
         #expect(mounter.unmountCalls.count == 0)
         clock = 115                                    // 15s < 20s debounce
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.unmountCalls.count == 0)
         clock = 125                                    // 25s > 20s
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.unmountCalls.count == 1)
     }
 
@@ -123,12 +123,12 @@ import Foundation
         var clock: TimeInterval = 0
         let (coord, mounter, reach, _) = makeCoordinator(now: { clock })
         reach.results["s"] = true
-        await coord.reconcile()                       // mounted
+        _ = await coord.reconcile()                       // mounted
         reach.results["s"] = false
-        await coord.reconcile()                       // deadPending
+        _ = await coord.reconcile()                       // deadPending
         clock = 5
         reach.results["s"] = true                      // back before 20s
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.unmountCalls.count == 0)
         #expect(coord.mountStates["m"] == .mounted)
     }
@@ -139,7 +139,7 @@ import Foundation
         reach.results["s"] = true
         mounter.seedMounted("m")            // OS thinks it's mounted...
         mounter.healthById["m"] = false     // ...but health probe fails
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(mounter.unmountCalls.first?.force == true)
         #expect(mounter.mountCalls.map(\.id) == ["m"])
         #expect(coord.mountStates["m"] == .mounted)
@@ -158,7 +158,7 @@ import Foundation
             config: Config(servers: [server], mounts: [m1, m2]),
             mounter: mounter, reachability: reach, credentials: creds,
             settings: AppSettings(defaults: UserDefaults(suiteName: "x-\(UUID())")!))
-        await coord.reconcile()
+        _ = await coord.reconcile()
         #expect(coord.mountStates["m1"] == .mountError(.accessDenied))
         #expect(coord.mountStates["m2"] == .mounted)
         #expect(mounter.mountCalls.map(\.id) == ["m2"])   // m1 threw before recording
@@ -201,15 +201,97 @@ import Foundation
             mounter: mounter, reachability: gate, credentials: creds,
             settings: AppSettings(defaults: UserDefaults(suiteName: "g-\(UUID())")!))
 
-        async let first: Void = coord.reconcile()   // parks inside the gated probe
+        async let first = coord.reconcile()   // parks inside the gated probe
         await gate.waitUntilParked()
-        await coord.reconcile()                      // re-entrant: coalesced, returns at once
+        _ = await coord.reconcile()                      // re-entrant: coalesced, returns at once
         gate.release()                               // let #1 finish; redo runs one more pass
         await first
 
         // Exactly one successful mount despite two reconcile() calls.
         #expect(mounter.mountCalls.map(\.id) == ["m"])
         #expect(coord.mountStates["m"] == .mounted)
+    }
+
+    @MainActor
+    @Test func reconcileReturnsEmptyResultWhenNothingToDo() async {
+        let (coord, _, reach, _) = makeCoordinator()
+        reach.results["s"] = false
+        let result = await coord.reconcile()
+        #expect(result.recovered.isEmpty)
+        #expect(result.failed.isEmpty)
+    }
+
+    @MainActor
+    @Test func reconcileResultReportsRecovery() async {
+        let (coord, _, reach, _) = makeCoordinator()
+        reach.results["s"] = true
+        let result = await coord.reconcile()
+        #expect(result.recovered == ["M"])
+        #expect(result.failed.isEmpty)
+    }
+
+    @MainActor
+    @Test func manualReconcileRetriesAuthFailed() async {
+        let (coord, mounter, reach, _) = makeCoordinator()
+        reach.results["s"] = true
+        mounter.failMountWith = .auth
+        let result1 = await coord.reconcile(reason: .automatic)
+        #expect(coord.serverStates["s"] == .authFailed)
+        #expect(result1.failed.map(\.name) == ["M"])
+
+        // Automatic reconcile skips the latched server:
+        mounter.failMountWith = nil
+        let result2 = await coord.reconcile(reason: .automatic)
+        #expect(result2.failed.isEmpty)
+        #expect(mounter.mountCalls.isEmpty)  // never retried
+
+        // Manual reconcile unlatches and retries — now succeeds:
+        let result3 = await coord.reconcile(reason: .manual)
+        #expect(mounter.mountCalls.map(\.id) == ["m"])
+        #expect(coord.mountStates["m"] == .mounted)
+        #expect(result3.recovered == ["M"])
+        #expect(result3.failed.isEmpty)
+    }
+
+    @MainActor
+    @Test func manualReconcileReLatchesOnPersistentAuthFailure() async {
+        let (coord, mounter, reach, _) = makeCoordinator()
+        reach.results["s"] = true
+        mounter.failMountWith = .auth
+
+        _ = await coord.reconcile(reason: .automatic)
+        #expect(coord.serverStates["s"] == .authFailed)
+
+        // Manual reconcile retries but creds are still bad → re-latches:
+        let result2 = await coord.reconcile(reason: .manual)
+        #expect(coord.serverStates["s"] == .authFailed)
+        #expect(result2.failed.map(\.name) == ["M"])
+    }
+
+    @MainActor
+    @Test func reconcileResultReportsMountError() async {
+        let (coord, mounter, reach, _) = makeCoordinator()
+        reach.results["s"] = true
+        mounter.failMountWith = .reason(.shareNotFound)
+        let result = await coord.reconcile()
+        #expect(result.recovered.isEmpty)
+        #expect(result.failed.count == 1)
+        #expect(result.failed[0].name == "M")
+        #expect(result.failed[0].reason == "share not found")
+    }
+
+    @MainActor
+    @Test func reconcileResultReportsMissingCredential() async {
+        let server = ServerProfile(id: "s", name: "S", host: "h", username: "u")
+        let spec = MountSpec(id: "m", serverId: "s", name: "M", share: "sh", mountPoint: "~/m")
+        let config = Config(servers: [server], mounts: [spec])
+        let mounter = FakeMounter(); let reach = FakeReachability(); reach.results["s"] = true
+        let creds = InMemoryCredentialStore()  // no credential set
+        let coord = MountCoordinator(config: config, mounter: mounter, reachability: reach,
+            credentials: creds, settings: AppSettings(defaults: UserDefaults(suiteName: "mc-\(UUID())")!))
+        let result = await coord.reconcile()
+        #expect(result.failed.count == 1)
+        #expect(result.failed[0].reason == "missing credential")
     }
 }
 
