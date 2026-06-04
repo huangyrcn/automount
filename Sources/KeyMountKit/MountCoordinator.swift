@@ -1,5 +1,13 @@
 import Foundation
 
+public enum ReconcileReason { case automatic, manual }
+
+public struct ReconcileResult: Sendable {
+    public var recovered: [String] = []
+    public var failed: [(name: String, reason: String)] = []
+    public init() {}
+}
+
 @MainActor
 public final class MountCoordinator: ObservableObject {
     @Published public private(set) var serverStates: [String: ServerState] = [:]
