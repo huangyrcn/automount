@@ -1,0 +1,69 @@
+import SwiftUI
+import KeyMountKit
+import Network
+
+@MainActor
+final class AppModel: ObservableObject {
+    let coordinator: MountCoordinator
+    private let store = ConfigStore()
+    private let settings = AppSettings()
+    private let monitor = NWPathMonitor()
+    private var ticker: Task<Void, Never>?
+
+    init() {
+        let config = (try? store.load()) ?? Config()
+        coordinator = MountCoordinator(
+            config: config, mounter: NetFSMounter(),
+            reachability: NetworkReachability(),
+            credentials: KeychainCredentialStore(), settings: settings)
+        coordinator.onError = { Notifier.postError($0) }
+        Notifier.requestAuthorization()
+        start()
+    }
+
+    private func start() {
+        Task { await coordinator.reconcile() }                 // launch trigger
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self, path.status == .satisfied else { return }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds:
+                    UInt64(self.settings.networkSettle * 1_000_000_000))   // settle
+                await self.coordinator.reconcile()
+            }
+        }
+        monitor.start(queue: .global())
+        NotificationCenter.default.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil,
+            queue: .main) { [weak self] _ in                    // wake trigger
+                Task { @MainActor in await self?.coordinator.reconcile() }
+            }
+        ticker = Task { [weak self] in                          // periodic tick
+            while !Task.isCancelled {
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds:
+                    UInt64(self.settings.tickInterval * 1_000_000_000))
+                await self.coordinator.reconcile()
+            }
+        }
+    }
+
+    func reloadConfig() {
+        if let c = try? store.load() { coordinator.update(config: c) }
+        Task { await coordinator.reconcile() }
+    }
+}
+
+struct KeyMountApp: App {
+    @StateObject private var model = AppModel()
+    var body: some Scene {
+        MenuBarExtra("KeyMount", systemImage: "externaldrive.connected.to.line.below") {
+            MenuContentView().environmentObject(model)
+        }
+        .menuBarExtraStyle(.menu)
+
+        Window("KeyMount Preferences", id: "preferences") {
+            PreferencesView().environmentObject(model)
+        }
+        .windowResizability(.contentSize)
+    }
+}

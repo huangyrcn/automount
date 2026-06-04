@@ -231,9 +231,11 @@ the share row.
 
 ### Preferences (SwiftUI window)
 A Servers→Shares tree: add a NAS (name, host, port, username, password→Keychain),
-then add shares under it (name, share, mountPoint, enabled). Globals: retry/health
-tick (default 30s), watchdog debounce (20s), network settle (3s), open-at-login.
-All timings are user-editable.
+then add shares under it (name, share, mountPoint, enabled), plus the
+open-at-login toggle. The timing knobs (retry/health tick 30s, watchdog
+debounce 20s, network settle 3s) live in `AppSettings`/`UserDefaults` with
+fixed defaults in v1; Preferences does not yet expose editors for them.
+User-editable timings are a planned Advanced Preferences follow-up.
 
 ## 9. Notifications (errors only)
 
