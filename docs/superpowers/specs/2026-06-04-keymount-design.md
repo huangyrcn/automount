@@ -81,7 +81,12 @@ and the mount is skipped until repaired.
 
 ### Credentials (Keychain)
 - One generic-password item **per server/user**, reused by all its shares.
-- service `KeyMount`, account `smb:<username>@<host>` (e.g. `smb:ray@nas.local`).
+- service `KeyMount`, account `smb:<username>@<host>:<port>`
+  (e.g. `smb:ray@nas.local:445`). `host:port` is the complete SMB endpoint, so
+  this disambiguates two SMB endpoints on the same host.
+- Changing a server's `host`, `port`, or `username` changes the account key, so
+  v1 requires the user to re-enter the password after such an edit. Automatic
+  credential migration (rename the old Keychain item) is deferred.
 - Deleting a server cascades: confirm → remove its shares → delete its
   Keychain item.
 - **v1 assumption (conscious):** one credential per NAS/user. A share needing
@@ -163,7 +168,10 @@ credential). Share-level `mountError` affects only that one share.
 - Exists, empty, not a mount → use it.
 - Exists, **non-empty**, not a mount → **skip + `mountpointBusy`** (never shadow
   real files).
-- After unmount, the (now-empty) mountpoint directory is left in place.
+- After unmount, the (now-empty) mountpoint directory is **left in place and
+  never auto-removed** — so a path like `~/workspace` always exists, stays
+  stable for scripts and Finder, and KeyMount never risks deleting a user
+  directory.
 
 ## 7. Mount engine (NetFS)
 
@@ -177,8 +185,19 @@ Mounting uses NetFS from the start — no `mount_smbfs` interim — because
   - `kNetFSMountAtMountDirKey` → the chosen `mountPoint` (not `/Volumes`).
   - Options to suppress UI prompts so failures surface as errors, not dialogs.
 - **Unmount:** `unmount(2)`; force path uses `MNT_FORCE` for stale mounts.
-- **isMounted / isHealthy:** compare against `getmntinfo`/`statfs`; "stale" =
-  present in mount table but `stat` on the mountpoint fails or hangs.
+- **isMounted / isHealthy (conservative):**
+  - `isMounted` and the routine health check rely **only** on the mount table —
+    `getmntinfo`/`statfs` — which does not touch the SMB path and cannot block
+    on a dead server.
+  - When a server is **unreachable, KeyMount never touches the SMB path** — no
+    `stat` on the mountpoint. Such mounts are handled purely via the
+    `deadPending` watchdog (§6).
+  - An extra path-level health probe (a `stat`/directory read that could touch
+    the share) is permitted **only when the server is confirmed reachable**.
+  - **Any** check that could touch a possibly-stale SMB path MUST run in its own
+    detached async task with a timeout, and MUST never block the coordinator,
+    the `@MainActor`, or the menu UI. A timed-out probe is treated as
+    "unhealthy → force-unmount + remount", never as a hang.
 - The C-bridge lives entirely inside `NetFSMounter`; the rest of the app sees
   only the `Mounter` protocol. NetFS result codes are mapped to
   `mountError(reason)` / `authFailed` there.
