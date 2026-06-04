@@ -29,7 +29,13 @@ struct MenuContentView: View {
             Divider()
         }
         Button("Remount All") { Task { await model.coordinator.reconcile() } }
-        Button("Preferences…") { openWindow(id: "preferences") }
+        Button("Preferences…") {
+            // LSUIElement (.accessory) apps don't activate themselves, so the
+            // Preferences window opens behind everything / unfocused and looks
+            // like nothing happened. Bring the app forward, then open/focus it.
+            NSApp.activate(ignoringOtherApps: true)
+            openWindow(id: "preferences")
+        }
         Divider()
         Button("Quit") { NSApplication.shared.terminate(nil) }
     }
