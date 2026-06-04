@@ -5,30 +5,54 @@ struct MenuContentView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.openWindow) private var openWindow
 
-    private func glyph(_ id: String) -> String {
+    private func label(_ id: String) -> String {
         switch model.coordinator.mountStates[id] {
-        case .mounted: return "●"
-        case .mounting, .deadPending, .stale: return "…"
-        case .mountError: return "⚠︎"
+        case .mounted: return "✓"
+        case .mounting: return "⏳"
+        case .deadPending: return "⏳"
+        case .stale: return "↻"
+        case .mountError: return "✗"
         default: return "○"
+        }
+    }
+
+    private func detail(_ id: String) -> String? {
+        switch model.coordinator.mountStates[id] {
+        case .deadPending: return "reconnecting"
+        case .stale: return "stale"
+        case .mountError(let reason): return reason.description
+        default: return nil
         }
     }
 
     var body: some View {
         let config = model.coordinator.config
         ForEach(config.servers) { server in
-            let online = model.coordinator.serverStates[server.id] != .offline
-            let auth = model.coordinator.serverStates[server.id] == .authFailed
-            Text("\(server.name) — \(auth ? "Bad credentials" : (online ? "Online" : "Offline"))")
+            let serverState = model.coordinator.serverStates[server.id]
+            let stateText = serverState == .authFailed ? "✗ Bad credentials"
+                          : serverState == .online ? "Online"
+                          : serverState == .unknown ? "Checking…"
+                          : "Offline"
+            Text("\(server.name) — \(stateText)")
             ForEach(config.mounts.filter { $0.serverId == server.id }) { spec in
-                Button("\(glyph(spec.id)) \(spec.name)") {
+                let d = detail(spec.id)
+                Button(d.map { "\(label(spec.id)) \(spec.name) (\($0))" }
+                        ?? "\(label(spec.id)) \(spec.name)") {
                     NSWorkspace.shared.open(
                         URL(fileURLWithPath: (spec.mountPoint as NSString).expandingTildeInPath))
                 }
             }
             Divider()
         }
-        Button("Remount All") { Task { await model.coordinator.reconcile() } }
+        Button("Fix Mounts") {
+            Task {
+                let result = await model.coordinator.reconcile(reason: .manual)
+                if !result.failed.isEmpty {
+                    let msg = result.failed.map { "\($0.name): \($0.reason)" }.joined(separator: "\n")
+                    Notifier.postError("Fix Mounts:\n\(msg)")
+                }
+            }
+        }
         Button("Preferences…") {
             // LSUIElement (.accessory) apps don't activate themselves, so the
             // Preferences window opens behind everything / unfocused and looks
