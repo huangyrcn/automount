@@ -67,12 +67,30 @@ final class AppModel: ObservableObject {
         if let c = try? store.load() { coordinator.update(config: c) }
         Task { _ = await coordinator.reconcile() }
     }
+
+    var menuBarIcon: String {
+        let mountValues = coordinator.mountStates.values
+        let serverValues = coordinator.serverStates.values
+        let hasAbnormal = mountValues.contains { state in
+            switch state {
+            case .mounting, .deadPending, .stale, .mountError: return true
+            case .unmounted: return true
+            case .mounted: return false
+            }
+        } || serverValues.contains { $0 == .authFailed }
+
+        if hasAbnormal { return "externaldrive.badge.exclamationmark" }
+        if mountValues.allSatisfy({ $0 == .mounted }) && !mountValues.isEmpty {
+            return "externaldrive.connected.to.line.below"
+        }
+        return "externaldrive"
+    }
 }
 
 struct KeyMountApp: App {
     @StateObject private var model = AppModel()
     var body: some Scene {
-        MenuBarExtra("KeyMount", systemImage: "externaldrive.connected.to.line.below") {
+        MenuBarExtra("KeyMount", systemImage: model.menuBarIcon) {
             MenuContentView().environmentObject(model)
         }
         .menuBarExtraStyle(.menu)
