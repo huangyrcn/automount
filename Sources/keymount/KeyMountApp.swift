@@ -1,6 +1,7 @@
 import SwiftUI
 import KeyMountKit
 import Network
+import Combine
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -9,6 +10,7 @@ final class AppModel: ObservableObject {
     private let settings = AppSettings()
     private let monitor = NWPathMonitor()
     private var ticker: Task<Void, Never>?
+    private var cancellables = Set<AnyCancellable>()
 
     init() {
         let config = (try? store.load()) ?? Config()
@@ -17,6 +19,9 @@ final class AppModel: ObservableObject {
             reachability: NetworkReachability(),
             credentials: KeychainCredentialStore(), settings: settings)
         coordinator.onError = { Notifier.postError($0) }
+        coordinator.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
         Notifier.requestAuthorization()
         start()
     }
@@ -39,7 +44,7 @@ final class AppModel: ObservableObject {
                 // deadPending on this first offline pass and force-unmounts only
                 // once the debounce window has elapsed — so a brief Wi-Fi blip is
                 // still absorbed, but a real disconnect is cleaned up sooner.
-                Task { @MainActor in await self.coordinator.reconcile() }
+                Task { @MainActor in _ = await self.coordinator.reconcile() }
             }
         }
         monitor.start(queue: .global())
