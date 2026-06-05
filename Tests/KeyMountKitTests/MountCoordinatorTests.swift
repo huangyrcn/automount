@@ -203,13 +203,85 @@ import Foundation
 
         async let first = coord.reconcile()   // parks inside the gated probe
         await gate.waitUntilParked()
-        _ = await coord.reconcile()                      // re-entrant: coalesced, returns at once
+        // Coalesced caller now PARKS on a continuation (it no longer returns an
+        // empty result), so fire it concurrently — it resumes once #1 drains.
+        async let second = coord.reconcile()
+        while coord.pendingWaiterCount == 0 { await Task.yield() }   // ensure it parked
         gate.release()                               // let #1 finish; redo runs one more pass
-        await first
+        let r1 = await first
+        let r2 = await second
 
         // Exactly one successful mount despite two reconcile() calls.
         #expect(mounter.mountCalls.map(\.id) == ["m"])
         #expect(coord.mountStates["m"] == .mounted)
+        // Both callers see the settled result; neither gets a bogus empty/failure.
+        #expect(r1.failed.isEmpty)
+        #expect(r2.failed.isEmpty)
+    }
+
+    @MainActor
+    @Test func coalescedManualClickSeesRealFailureNotEmptySuccess() async {
+        // Regression: a "Fix Mounts" (manual) click landing while a background
+        // reconcile is in-flight must NOT return an empty result (which the UI
+        // reads as success). It parks and is resumed with the real failure.
+        let gate = GatedReachability()
+        let server = ServerProfile(id: "s", name: "S", host: "h", username: "u")
+        let spec = MountSpec(id: "m", serverId: "s", name: "M", share: "sh", mountPoint: "~/m")
+        let creds = InMemoryCredentialStore(); try? creds.set("pw", for: server)
+        let mounter = FakeMounter()
+        mounter.failMountWith = .reason(.shareNotFound)   // every mount attempt fails
+        let coord = MountCoordinator(
+            config: Config(servers: [server], mounts: [spec]),
+            mounter: mounter, reachability: gate, credentials: creds,
+            settings: AppSettings(defaults: UserDefaults(suiteName: "gm-\(UUID())")!))
+
+        async let first = coord.reconcile(reason: .automatic)   // parks in gated probe
+        await gate.waitUntilParked()
+        async let second = coord.reconcile(reason: .manual)     // coalesced manual click
+        while coord.pendingWaiterCount == 0 { await Task.yield() }
+        gate.release()
+        _ = await first
+        let manual = await second
+
+        // The coalesced manual caller sees the real failure, not empty success.
+        #expect(manual.failed.map(\.name) == ["M"])
+        #expect(manual.failed.first?.reason == "share not found")
+    }
+
+    @MainActor
+    @Test func manualUnlatchOnlyTouchesAuthFailedServers() async {
+        // Manual mode must unlatch ONLY authFailed servers, leaving online/offline
+        // servers' states untouched.
+        let s1 = ServerProfile(id: "s1", name: "S1", host: "h1", username: "u")
+        let s2 = ServerProfile(id: "s2", name: "S2", host: "h2", username: "u")
+        let s3 = ServerProfile(id: "s3", name: "S3", host: "h3", username: "u")
+        let m1 = MountSpec(id: "m1", serverId: "s1", name: "M1", share: "a", mountPoint: "~/a")
+        let m2 = MountSpec(id: "m2", serverId: "s2", name: "M2", share: "b", mountPoint: "~/b")
+        let m3 = MountSpec(id: "m3", serverId: "s3", name: "M3", share: "c", mountPoint: "~/c")
+        let creds = InMemoryCredentialStore()
+        try? creds.set("pw", for: s1); try? creds.set("pw", for: s2); try? creds.set("pw", for: s3)
+        let mounter = FakeMounter(); let reach = FakeReachability()
+        reach.results["s1"] = true   // authFailed candidate (reachable)
+        reach.results["s2"] = true   // stays online
+        reach.results["s3"] = false  // stays offline
+        mounter.failMountIdsWith["m1"] = .auth   // s1 will latch authFailed
+        let coord = MountCoordinator(
+            config: Config(servers: [s1, s2, s3], mounts: [m1, m2, m3]),
+            mounter: mounter, reachability: reach, credentials: creds,
+            settings: AppSettings(defaults: UserDefaults(suiteName: "u-\(UUID())")!))
+
+        _ = await coord.reconcile(reason: .automatic)
+        #expect(coord.serverStates["s1"] == .authFailed)
+        #expect(coord.serverStates["s2"] == .online)
+        #expect(coord.serverStates["s3"] == .offline)
+
+        // Fix creds, then manual reconcile: only s1 is unlatched + retried.
+        mounter.failMountIdsWith["m1"] = nil
+        _ = await coord.reconcile(reason: .manual)
+        #expect(coord.serverStates["s1"] == .online)   // unlatched and remounted
+        #expect(coord.mountStates["m1"] == .mounted)
+        #expect(coord.serverStates["s2"] == .online)   // untouched
+        #expect(coord.serverStates["s3"] == .offline)  // untouched
     }
 
     @MainActor

@@ -44,22 +44,41 @@ public final class MountCoordinator: ObservableObject {
     // overlapping triggers (launch / network-settle / wake / tick) could otherwise
     // interleave and both mount the same share. A trigger arriving mid-reconcile
     // sets `redoRequested`, and we run one more pass when the current one finishes.
+    // A coalesced caller does NOT get an empty result: it parks on a continuation
+    // and is resumed with the final settled result once the in-flight run drains —
+    // so a "Fix Mounts" click landing mid-tick still sees real failures. A manual
+    // request also elevates `redoReason`, so the extra pass actually runs in manual
+    // mode (unlatching authFailed) instead of being silently downgraded.
     private var reconciling = false
     private var redoRequested = false
+    private var redoReason: ReconcileReason = .automatic
+    private var waiters: [CheckedContinuation<ReconcileResult, Never>] = []
 
     public func reconcile(reason: ReconcileReason = .automatic) async -> ReconcileResult {
-        if reconciling { redoRequested = true; return ReconcileResult() }
+        if reconciling {
+            redoRequested = true
+            if reason == .manual { redoReason = .manual }   // never downgrade a pending manual
+            return await withCheckedContinuation { waiters.append($0) }
+        }
         reconciling = true
-        defer { reconciling = false }
+        redoReason = reason
+        // last-pass-wins: the final pass reflects the settled state, so a share that
+        // failed early then recovered isn't reported in both `recovered` and `failed`.
         var result = ReconcileResult()
         repeat {
             redoRequested = false
-            let pass = await reconcileOnce(reason: reason)
-            result.recovered.append(contentsOf: pass.recovered)
-            result.failed.append(contentsOf: pass.failed)
+            let passReason = redoReason
+            redoReason = .automatic   // a manual arriving during this pass re-elevates it
+            result = await reconcileOnce(reason: passReason)
         } while redoRequested
+        reconciling = false
+        let toResume = waiters; waiters = []
+        for w in toResume { w.resume(returning: result) }
         return result
     }
+
+    /// Test hook: number of callers currently parked on the single-flight guard.
+    var pendingWaiterCount: Int { waiters.count }
 
     private func reconcileOnce(reason: ReconcileReason) async -> ReconcileResult {
         var result = ReconcileResult()
