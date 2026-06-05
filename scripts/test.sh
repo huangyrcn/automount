@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run KeyMount's Swift Testing suite under CommandLineTools (no full Xcode).
+# Run AutoMount's Swift Testing suite under CommandLineTools (no full Xcode).
 #
 # WHY THIS SCRIPT EXISTS:
 # This machine has only CommandLineTools, which DOES ship Testing.framework at

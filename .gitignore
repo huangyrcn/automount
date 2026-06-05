@@ -1,4 +1,5 @@
 .build/
 *.xcodeproj
-KeyMount.app/
+AutoMount.app/
+dist/
 .DS_Store
