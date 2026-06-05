@@ -1,4 +1,4 @@
-# KeyMount
+# AutoMount
 
 Keychain-based SMB auto-mounter for macOS. Keeps your NAS shares mounted at
 chosen local paths whenever the server is reachable, with passwords stored
@@ -6,25 +6,23 @@ chosen local paths whenever the server is reachable, with passwords stored
 
 ## Requirements
 - macOS 13 (Ventura) or later
-- Command Line Tools (`xcode-select --install`)
 
-## Install (Homebrew, from source)
+## Install (Homebrew Cask)
 ```
-brew tap ray/tap
-brew install keymount
-open /opt/homebrew/opt/keymount/KeyMount.app   # or run from /Applications
+brew tap huangyrcn/tap
+brew install --cask huangyrcn/tap/automount
 ```
 Then open **Preferences**, add your NAS (host, port, username, password →
 Keychain), add its shares (share name → mount point), and toggle **Open at
 login**.
 
-> Because the Homebrew build is ad-hoc signed, macOS asks you to re-authorize
-> the Keychain item once after each `brew upgrade keymount` (one "Always Allow"
-> click). This does **not** happen on normal launches or network changes.
+> Because the build is unsigned, macOS asks you to authorize the Keychain item
+> once on first launch (one "Always Allow" click). This does **not** happen on
+> subsequent launches.
 
 ## Build from a clone
 ```
-make sign        # builds, assembles KeyMount.app, ad-hoc signs it
+make sign        # builds, assembles AutoMount.app, ad-hoc signs it
 make install     # copies to /Applications
 ```
 By default `make sign` signs ad-hoc. For repeated local builds, prefer a stable
@@ -45,16 +43,26 @@ bash scripts/make-local-cert.sh        # prompts once for sudo (trust step)
 ```
 Or do it by hand in the GUI:
 1. Open **Keychain Access → Certificate Assistant → Create a Certificate…**
-2. Name it e.g. `KeyMount Local Code Signing`, Identity Type **Self Signed Root**,
+2. Name it e.g. `AutoMount Local Code Signing`, Identity Type **Self Signed Root**,
    Certificate Type **Code Signing**, then create it.
 
 Then build with it:
 ```
-make sign SIGN_IDENTITY="KeyMount Local Code Signing"
+make sign SIGN_IDENTITY="AutoMount Local Code Signing"
 ```
 When `SIGN_IDENTITY` is empty (the default), signing falls back to ad-hoc. A
 stable local identity is for local/self-use only; it is not Developer ID and
 does not enable notarized distribution. `make app` is an alias for `make sign`.
+
+## Release
+```
+make dist        # builds, signs, packages dist/AutoMount.zip
+make dist-sha    # prints sha256 (update the cask file before releasing)
+gh release create vX.Y.Z dist/AutoMount.zip --title "AutoMount X.Y.Z"
+```
+After creating the release, update `sha256` in `HomebrewCask/automount.rb` with
+the value from `make dist-sha`, then push the updated cask to the tap repo
+(`huangyrcn/homebrew-tap`).
 
 ## How it works
 A menu-bar app reconciles your shares on four triggers — launch, network
@@ -68,20 +76,20 @@ open-at-login controls. User-editable timings are a planned Advanced
 Preferences follow-up.
 
 ## Manual test checklist
-- [ ] `make sign && open ./KeyMount.app` → menu-bar icon, no Dock icon.
+- [ ] `make sign && open ./AutoMount.app` → menu-bar icon, no Dock icon.
 - [ ] Add a NAS + share in Preferences; password lands in Keychain Access under
-      service `KeyMount`, account `smb:user@host:port`.
+      service `AutoMount`, account `smb:user@host:port`.
 - [ ] Share mounts to its path; Keychain prompts once, then "Always Allow".
 - [ ] Pull the network: within ~20s the mount is force-unmounted (no Finder hang).
 - [ ] Reconnect: share remounts automatically.
 - [ ] Sleep/wake: share remounts.
-- [ ] Wrong password: NAS row shows "Bad credentials", no retry storm, one
+- [ ] Wrong password: NAS row shows "✗ Bad credentials", no retry storm, one
       error notification.
 - [ ] Reboot with "Open at login" on: app relaunches and mounts.
-- [ ] `brew upgrade keymount`: one Keychain re-auth prompt, then silence.
+- [ ] `brew upgrade huangyrcn/tap/automount`: one Keychain re-auth prompt, then silence.
 
 ## Known permissions note
-KeyMount mounts SMB shares, which macOS treats as a privacy-sensitive
+AutoMount mounts SMB shares, which macOS treats as a privacy-sensitive
 operation. The Terminal and the menu-bar app run under different permission
 contexts, so a mount can succeed from one and fail from the other:
 
@@ -89,7 +97,7 @@ contexts, so a mount can succeed from one and fail from the other:
   path (the menu-bar app), even when mounting already works from a Terminal
   that happens to be authorized.
 - If mounting works from Terminal but the menu-bar app fails with
-  `EPERM` / `status=1`, grant KeyMount access in
+  `EPERM` / `status=1`, grant AutoMount access in
   **System Settings → Privacy & Security → Files & Folders / Network Volumes**.
 - **Full Disk Access** is a broader fallback if the Network Volumes entry does
   not appear or does not resolve the failure.
@@ -100,4 +108,4 @@ contexts, so a mount can succeed from one and fail from the other:
 
 ## Scope (v1)
 SMB only; one credential per NAS/user; no WebDAV/NFS, no per-share credentials,
-no notarized distribution. See `docs/superpowers/specs/2026-06-04-keymount-design.md`.
+no notarized distribution.
