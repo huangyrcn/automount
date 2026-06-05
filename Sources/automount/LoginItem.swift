@@ -9,7 +9,7 @@ enum LoginItem {
             if enabled { try SMAppService.mainApp.register() }
             else { try SMAppService.mainApp.unregister() }
         } catch {
-            NSLog("KeyMount: login item toggle failed: \(error)")
+            NSLog("AutoMount: login item toggle failed: \(error)")
         }
     }
 }

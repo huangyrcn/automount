@@ -77,15 +77,15 @@ final class AppModel: ObservableObject {
     }
 }
 
-struct KeyMountApp: App {
+struct AutoMountApp: App {
     @StateObject private var model = AppModel()
     var body: some Scene {
-        MenuBarExtra("KeyMount", systemImage: model.menuBarIcon) {
+        MenuBarExtra("AutoMount", systemImage: model.menuBarIcon) {
             MenuContentView().environmentObject(model)
         }
         .menuBarExtraStyle(.menu)
 
-        Window("KeyMount Preferences", id: "preferences") {
+        Window("AutoMount Preferences", id: "preferences") {
             PreferencesView().environmentObject(model)
         }
         .windowResizability(.contentSize)

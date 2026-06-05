@@ -1,3 +1,3 @@
 import SwiftUI
 
-KeyMountApp.main()
+AutoMountApp.main()

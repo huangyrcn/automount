@@ -3,12 +3,12 @@ import Foundation
 public struct ConfigStore {
     public let url: URL
 
-    /// Default location: ~/Library/Application Support/KeyMount/config.json
+    /// Default location: ~/Library/Application Support/AutoMount/config.json
     public init(url: URL? = nil) {
         if let url { self.url = url; return }
         let base = FileManager.default.urls(for: .applicationSupportDirectory,
                                             in: .userDomainMask)[0]
-        self.url = base.appendingPathComponent("KeyMount/config.json")
+        self.url = base.appendingPathComponent("AutoMount/config.json")
     }
 
     public func load() throws -> Config {

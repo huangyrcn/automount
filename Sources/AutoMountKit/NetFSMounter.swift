@@ -28,13 +28,13 @@ public final class NetFSMounter: Mounter, @unchecked Sendable {
         let conflicts = await findAllConflictingMounts(
             share: spec.share, serverHost: server.host, targetPath: mountDir)
         for conflictPath in conflicts {
-            NSLog("KeyMount: conflicting mount of '\(spec.share)' at \(conflictPath)")
+            NSLog("AutoMount: conflicting mount of '\(spec.share)' at \(conflictPath)")
             let rc = Foundation.unmount(conflictPath, 0)  // non-force
             if rc != 0 {
-                NSLog("KeyMount: cannot unmount conflicting mount at \(conflictPath) (in use)")
+                NSLog("AutoMount: cannot unmount conflicting mount at \(conflictPath) (in use)")
                 throw MountFailure.reason(.conflictMount(path: conflictPath))
             }
-            NSLog("KeyMount: unmounted conflicting mount at \(conflictPath)")
+            NSLog("AutoMount: unmounted conflicting mount at \(conflictPath)")
         }
 
         // Run the blocking NetFSMountURLSync OFF the main actor. Capture only
@@ -69,10 +69,10 @@ public final class NetFSMounter: Mounter, @unchecked Sendable {
         // the local path every time a share mounts) and log only failures —
         // keeping the NetFS status code so users can report the problem.
         #if DEBUG
-        NSLog("KeyMount: NetFSMountURLSync share=\(spec.share) -> \(mountDir) status=\(status)")
+        NSLog("AutoMount: NetFSMountURLSync share=\(spec.share) -> \(mountDir) status=\(status)")
         #else
         if status != 0 {
-            NSLog("KeyMount: mount failed share=\(spec.share) status=\(status)")
+            NSLog("AutoMount: mount failed share=\(spec.share) status=\(status)")
         }
         #endif
 

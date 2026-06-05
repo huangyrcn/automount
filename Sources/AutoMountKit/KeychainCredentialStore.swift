@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 public struct KeychainCredentialStore: CredentialStore {
-    public static let service = "KeyMount"
+    public static let service = "AutoMount"
     public init() {}
 
     private func query(_ server: ServerProfile) -> [String: Any] {
