@@ -1,5 +1,5 @@
 import Testing
-@testable import KeyMountKit
+@testable import AutoMountKit
 
 @Suite struct CredentialKeyTests {
     @Test func accountKeyIncludesUserHostPort() {

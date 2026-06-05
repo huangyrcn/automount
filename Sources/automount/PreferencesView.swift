@@ -1,5 +1,5 @@
 import SwiftUI
-import KeyMountKit
+import AutoMountKit
 
 struct PreferencesView: View {
     @EnvironmentObject var model: AppModel

@@ -1,6 +1,6 @@
 import Testing
 import Foundation
-@testable import KeyMountKit
+@testable import AutoMountKit
 
 @Suite struct ConfigRoundTripTests {
     @Test func configEncodesAndDecodesUnchanged() throws {
