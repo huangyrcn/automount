@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "KeyMount",
+    name: "AutoMount",
     platforms: [.macOS(.v13)],
     targets: [
-        .target(name: "KeyMountKit"),
+        .target(name: "AutoMountKit"),
         .executableTarget(
-            name: "keymount",
-            dependencies: ["KeyMountKit"]
+            name: "automount",
+            dependencies: ["AutoMountKit"]
         ),
         .testTarget(
-            name: "KeyMountKitTests",
-            dependencies: ["KeyMountKit"]
+            name: "AutoMountKitTests",
+            dependencies: ["AutoMountKit"]
         ),
     ]
 )
