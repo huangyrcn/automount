@@ -5,7 +5,7 @@ import Foundation
 @Suite struct ConfigStoreTests {
     private func tempURL() -> URL {
         FileManager.default.temporaryDirectory
-            .appendingPathComponent("keymount-test-\(UUID().uuidString)")
+            .appendingPathComponent("automount-test-\(UUID().uuidString)")
             .appendingPathComponent("config.json")
     }
 

@@ -4,7 +4,7 @@ Date: 2026-06-04
 
 ## Problem
 
-Three interconnected UX issues in the KeyMount menu-bar app:
+Three interconnected UX issues in the AutoMount menu-bar app:
 
 1. **Stale UI**: `AppModel` has no `@Published` properties and does not forward `coordinator.objectWillChange`, so SwiftUI only re-renders when the menu is opened — never mid-session.
 2. **Ambiguous status icons**: Three distinct states (`.mounting`, `.deadPending`, `.stale`) share the same `…` glyph; the `.unknown` server state falsely shows as "Online"; the menu-bar icon is always the same regardless of mount health.
@@ -50,7 +50,7 @@ Three SF Symbols selected by aggregating `mountStates` and `serverStates`:
 
 `AppModel` gains a computed `menuBarIcon: String` derived from current coordinator state. Because of Section 1, it re-evaluates on every coordinator change.
 
-Implementation: `MenuBarExtra("KeyMount", systemImage: model.menuBarIcon)` in `KeyMountApp`.
+Implementation: `MenuBarExtra("AutoMount", systemImage: model.menuBarIcon)` in `AutoMountApp`.
 
 ## Section 3: Per-Share Text Labels
 
